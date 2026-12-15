@@ -315,7 +315,13 @@ async function getUserById(userId, { includeInactive = true } = {}) {
     FROM user_role ur
     JOIN role r ON r.id = ur.role_id
     WHERE ur.user_id = $1
-    ORDER BY r.code
+    ORDER BY
+      CASE lower(r.code)
+        WHEN 'system_admin' THEN 0
+        WHEN 'state_admin' THEN 1
+        ELSE 2
+      END,
+      r.code
     `,
     [userId]
   );
@@ -625,9 +631,23 @@ async function updateUser(userId, body = {}, actorUserId = null) {
       ? body.is_active === true || body.is_active === 'true'
       : current.is_active;
 
-  const roleCode = normalizeRoleCode(
+  const currentRole = normalizeRoleCode(current.role || '');
+  let roleCode = normalizeRoleCode(
     body.role || body.role_code || current.role || ''
   );
+  // Seeded sysadmin must stay system_admin (heal prior demotions from geo=state save)
+  if (String(current.username || '').toLowerCase() === 'sysadmin') {
+    roleCode = 'system_admin';
+  }
+  // Both system_admin and state_admin are statewide — never swap them via update.
+  // Geography=State in the Users form incorrectly mapped to state_admin before.
+  if (
+    STATEWIDE_ROLES.has(currentRole) &&
+    STATEWIDE_ROLES.has(roleCode) &&
+    currentRole !== roleCode
+  ) {
+    roleCode = currentRole;
+  }
   if (!roleCode || !MANAGEABLE_ROLES.has(roleCode)) {
     throw httpError(
       400,
@@ -660,7 +680,10 @@ async function updateUser(userId, body = {}, actorUserId = null) {
       `,
       [id, fullName, email, mobile, isActive]
     );
-    await setUserRole(client, id, roleCode);
+    // Only rewrite role when it actually changes
+    if (roleCode !== currentRole) {
+      await setUserRole(client, id, roleCode);
+    }
     await setUserGeo(client, id, geo);
 
     if (body.password) {
@@ -702,11 +725,37 @@ async function resetPassword(userId, newPassword) {
   if (!newPassword || String(newPassword).length < 6) {
     throw httpError(400, 'password must be at least 6 characters');
   }
+  const id = Number(userId);
   const hash = await bcrypt.hash(String(newPassword), 10);
   const { rowCount } = await query(
     `UPDATE app_user SET password_hash = $2, updated_at = NOW() WHERE id = $1`,
-    [Number(userId), hash]
+    [id, hash]
   );
+  // Heal seed sysadmin if an earlier update demoted them to state_admin
+  try {
+    const current = await getUserById(id);
+    if (
+      String(current.username || '').toLowerCase() === 'sysadmin' &&
+      String(current.role || '').toLowerCase() !== 'system_admin'
+    ) {
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        await setUserRole(client, id, 'system_admin');
+        await setUserGeo(client, id, null);
+        await client.query('COMMIT');
+      } catch (e) {
+        try {
+          await client.query('ROLLBACK');
+        } catch (_) {}
+        throw e;
+      } finally {
+        client.release();
+      }
+    }
+  } catch (_) {
+    /* password already updated; role heal is best-effort */
+  }
   if (!rowCount) throw httpError(404, 'User not found');
   return { message: 'Password reset successfully', user_id: Number(userId) };
 }
