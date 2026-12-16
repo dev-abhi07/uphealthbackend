@@ -15,6 +15,8 @@ const PATCHES = [
   '031_user_activity_api_hit.sql',
   '032_user_session.sql',
   '033_outcome_period_label_indexes.sql',
+  '034_login_authority.sql',
+  '035_login_slide.sql',
 ];
 
 async function main() {

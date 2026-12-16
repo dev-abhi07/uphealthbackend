@@ -1,10 +1,23 @@
 const express = require('express');
+const multer = require('multer');
 const { authenticate, authorize } = require('../middleware/auth');
 const adminUserController = require('../controllers/adminUserController');
 const tickerController = require('../controllers/tickerController');
 const userLogController = require('../controllers/userLogController');
+const authorityController = require('../controllers/authorityController');
+const loginSlideController = require('../controllers/loginSlideController');
 
 const router = express.Router();
+
+const authorityUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024 },
+});
+
+const loginSlideUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 8 * 1024 * 1024 },
+});
 
 // All admin routes require login
 router.use(authenticate);
@@ -40,5 +53,35 @@ router.post('/tickers', tickerController.create);
 router.get('/tickers/:id', tickerController.getOne);
 router.put('/tickers/:id', tickerController.update);
 router.delete('/tickers/:id', tickerController.remove);
+
+// Login authorities (leadership) — system_admin only
+router.get('/authorities', authorityController.listAdmin);
+router.post(
+  '/authorities',
+  authorityUpload.single('image'),
+  authorityController.create
+);
+router.get('/authorities/:id', authorityController.getOne);
+router.put(
+  '/authorities/:id',
+  authorityUpload.single('image'),
+  authorityController.update
+);
+router.delete('/authorities/:id', authorityController.remove);
+
+// Login showcase slides — system_admin only
+router.get('/login-slides', loginSlideController.listAdmin);
+router.post(
+  '/login-slides',
+  loginSlideUpload.single('image'),
+  loginSlideController.create
+);
+router.get('/login-slides/:id', loginSlideController.getOne);
+router.put(
+  '/login-slides/:id',
+  loginSlideUpload.single('image'),
+  loginSlideController.update
+);
+router.delete('/login-slides/:id', loginSlideController.remove);
 
 module.exports = router;

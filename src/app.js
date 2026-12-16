@@ -1,3 +1,4 @@
+const path = require('path');
 const express = require('express');
 const cors = require('cors');
 const compression = require('compression');
@@ -6,6 +7,8 @@ const morgan = require('morgan');
 const authRoutes = require('./routes/authRoutes');
 const adminRoutes = require('./routes/adminRoutes');
 const tickerRoutes = require('./routes/tickerRoutes');
+const authorityRoutes = require('./routes/authorityRoutes');
+const loginSlideRoutes = require('./routes/loginSlideRoutes');
 const dashboardRoutes = require('./routes/dashboardRoutes');
 const uploadRoutes = require('./routes/uploadRoutes');
 const rankingRoutes = require('./routes/rankingRoutes');
@@ -17,12 +20,19 @@ const { notFound, errorHandler } = require('./middleware/errorHandler');
 
 const app = express();
 
-app.use(helmet());
+const uploadRoot = path.resolve(
+  process.env.UPLOAD_DIR || path.join(__dirname, '../uploads')
+);
+
+app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
 app.use(cors());
 // Shrink large ranking/table JSON (often 200KB–1.5MB raw) over the wire
 app.use(compression({ threshold: 1024 }));
 app.use(express.json({ limit: '2mb' }));
 app.use(morgan('dev'));
+
+// Authority portrait uploads (and other local files)
+app.use('/uploads', express.static(uploadRoot));
 
 app.get('/health', (req, res) => {
   let redisReady = false;
@@ -46,6 +56,8 @@ app.use(apiHitLogger);
 app.use('/api/auth', authRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/tickers', tickerRoutes);
+app.use('/api/authorities', authorityRoutes);
+app.use('/api/login-slides', loginSlideRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/ranking', rankingRoutes);
 app.use('/api/health-ranking', healthRankingRoutes);
