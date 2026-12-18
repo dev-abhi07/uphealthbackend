@@ -584,7 +584,8 @@ async function getRankInsights({ period, mode = 'division', scope = null } = {})
 async function loadActiveMatrixIndicators() {
   const { rows } = await query(
     `
-    SELECT code, short_name, name, unit, is_negative, sno, ranking_level
+    SELECT code, short_name, name, unit, is_negative, sno, ranking_level,
+           domain, domain_label
     FROM indicator
     WHERE is_active = TRUE AND code ~ '^IND\\d{3}$'
     ORDER BY sno NULLS LAST, code
@@ -604,6 +605,7 @@ async function loadMatrixData(geoLevel, currentLabel, prevLabel) {
       geo_name: r.name,
       district_name: r.district_name || null,
       district_lgd: r.district_lgd != null ? Number(r.district_lgd) : null,
+      division_name: r.division_name || null,
       block_lgd: r.block_lgd != null ? Number(r.block_lgd) : null,
       rank: r.rank,
       value: r.value,
@@ -634,6 +636,7 @@ async function loadMatrixData(geoLevel, currentLabel, prevLabel) {
         geo_name: r.name,
         district_name: r.district_name || null,
         district_lgd: r.district_lgd != null ? Number(r.district_lgd) : null,
+        division_name: r.division_name || null,
         block_lgd: r.block_lgd != null ? Number(r.block_lgd) : null,
         rank: r.rank,
         value: r.value,
@@ -654,21 +657,27 @@ async function loadMatrixData(geoLevel, currentLabel, prevLabel) {
  * Indicator × area matrix with MoM trend arrows.
  * State/sysadmin: division → divisions; district → districts.
  * Division login → districts; district login → blocks.
+ * tableMode/mode=block → block columns (statewide or scope-filtered).
  */
 async function getIndicatorPerformanceMatrix({
   period,
   mode = 'district',
+  tableMode = null,
   scope = null,
 } = {}) {
+  const wantBlock =
+    String(tableMode || '').toLowerCase() === 'block' ||
+    String(mode || '').toLowerCase() === 'block';
   const viewMode = mode === 'division' ? 'division' : 'district';
   const statewide = !scope || scope.isStateAdmin || scope.unrestricted;
-  const contentGeo = statewide
-    ? viewMode === 'division'
-      ? 'division'
-      : 'district'
-    : scope.level === 'division'
-      ? 'district'
-      : 'block';
+  let contentGeo;
+  if (wantBlock) {
+    contentGeo = 'block';
+  } else if (statewide) {
+    contentGeo = viewMode === 'division' ? 'division' : 'district';
+  } else {
+    contentGeo = scope.level === 'division' ? 'district' : 'block';
+  }
   const periodRow = await resolvePeriod(period);
   if (!periodRow) {
     return {
@@ -738,6 +747,8 @@ async function getIndicatorPerformanceMatrix({
       code: ind.code,
       name: (ind.short_name || ind.name || ind.code).toUpperCase(),
       kind: matrixKind(ind.unit),
+      domain: ind.domain || null,
+      domain_label: ind.domain_label || null,
       lowerIsBetter:
         !!ind.is_negative || code === 'IND010' || code === 'IND011',
       sortOrder: ind.sno != null ? Number(ind.sno) : 999,
@@ -750,6 +761,18 @@ async function getIndicatorPerformanceMatrix({
       areaMap.set(areaId, {
         id: areaId,
         name: shortGeoName(r.geo_name),
+        ...(contentGeo === 'block'
+          ? {
+              district_name: r.district_name || null,
+              district_lgd:
+                r.district_lgd != null ? Number(r.district_lgd) : null,
+              division_name: r.division_name || null,
+            }
+          : contentGeo === 'district'
+            ? {
+                division_name: r.division_name || null,
+              }
+            : {}),
       });
     }
 
@@ -862,8 +885,11 @@ async function getIndicatorPerformanceMatrix({
       });
       return {
         id: ind.id,
+        code: ind.code || ind.id,
         name: ind.name,
         kind: ind.kind,
+        domain: ind.domain || null,
+        domain_label: ind.domain_label || null,
         lower_is_better: ind.lowerIsBetter,
         cells,
       };
@@ -873,7 +899,7 @@ async function getIndicatorPerformanceMatrix({
   return {
     has_data: true,
     period: periodRow.label,
-    mode: viewMode,
+    mode: wantBlock ? 'block' : viewMode,
     content_geo_level: contentGeo,
     period_label: formatPeriodTick(periodRow.label),
     total_areas: areas.length,

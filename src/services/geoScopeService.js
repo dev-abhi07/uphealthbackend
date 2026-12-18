@@ -555,18 +555,22 @@ function enforceQueryGeoScope(query, scope) {
       String(q.level || '').toLowerCase() === 'block' ||
       String(q.geo_level || '').toLowerCase() === 'block' ||
       String(q.table_mode || '').toLowerCase() === 'block';
+    // Domain-wise / Table send level=district&table_mode=block — do not treat
+    // that as a district-list drill (that was overwriting table_mode → district).
     const wantsDistrictDrill =
-      Boolean(effectiveAskedDistrict) ||
-      Boolean(q.dt_lgd || q.district_lgd || q.district_id) ||
-      String(q.geo_level || '').toLowerCase() === 'district' ||
-      String(q.level || '').toLowerCase() === 'district' ||
-      String(q.table_mode || '').toLowerCase() === 'district';
+      !wantsBlock &&
+      (Boolean(effectiveAskedDistrict) ||
+        Boolean(q.dt_lgd || q.district_lgd || q.district_id) ||
+        String(q.geo_level || '').toLowerCase() === 'district' ||
+        String(q.level || '').toLowerCase() === 'district' ||
+        String(q.table_mode || '').toLowerCase() === 'district');
     const wantsPeerDivisionMap =
       !wantsBlock &&
       !wantsDistrictDrill &&
       (String(q.geo_level || q.level || 'division').toLowerCase() === 'division');
 
-    if (wantsBlock && effectiveAskedDistrict) {
+    if (wantsBlock) {
+      // Division-wide blocks (or blocks under a district) — keep block grain
       q.level = 'block';
       q.geo_level = 'block';
       q.table_mode = 'block';

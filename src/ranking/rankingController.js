@@ -1174,12 +1174,22 @@ async function rankInsights(req, res) {
 
 async function indicatorPerformance(req, res) {
   const scope = await withUserScope(req);
+  const tableMode = String(req.query.table_mode || '').toLowerCase() || null;
   let mode = String(req.query.mode || req.query.level || 'district').toLowerCase();
-  if (scope?.level === 'district' || scope?.level === 'block') mode = 'district';
-  else if (scope?.level === 'division') mode = 'division';
+  // Domain-wise / Table View Block tab: honour table_mode=block (or mode=block)
+  // so sysadmin gets statewide blocks and division login gets division blocks
+  // in one response. Do not force mode=division when block grain is requested.
+  const wantBlock = tableMode === 'block' || mode === 'block';
+  if (!wantBlock) {
+    if (scope?.level === 'district' || scope?.level === 'block') mode = 'district';
+    else if (scope?.level === 'division') mode = 'division';
+  } else {
+    mode = 'district';
+  }
   const data = await rankingExecutiveInsightsService.getIndicatorPerformanceMatrix({
     period: req.query.period || req.query.analytics_period,
     mode,
+    tableMode: wantBlock ? 'block' : tableMode,
     scope,
   });
   res.json({ success: true, ...data, user_scope: scopeMeta(scope) });

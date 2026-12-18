@@ -129,6 +129,8 @@ async function loadCompositeByPeriod(geoLevel, periodLabels) {
     geoLevel === 'division' ? 'division' : geoLevel === 'block' ? 'block' : 'district';
 
   if (level === 'block') {
+    // INNER JOIN block master — drop orphan outcome rows (e.g. synthetic Urban
+    // LGDs not in block table) so Domain-wise matches Table View (897).
     const { rows } = await query(
       `
       SELECT o.period_label AS period,
@@ -137,10 +139,12 @@ async function loadCompositeByPeriod(geoLevel, periodLabels) {
              o.rank_outcome AS rank,
              o.block_lgd,
              o.district_lgd,
-             COALESCE(d.name, o.district_name) AS district_name
+             COALESCE(d.name, o.district_name) AS district_name,
+             div.name AS division_name
       FROM indicator_outcome_block o
-      LEFT JOIN block b ON b.lgd_code::text = o.block_lgd::text
+      JOIN block b ON b.lgd_code::text = o.block_lgd::text
       LEFT JOIN district d ON d.lgd_code::text = o.district_lgd::text
+      LEFT JOIN division div ON div.id = d.division_id
       WHERE o.period_label = ANY($1::text[])
         AND o.index_outcome IS NOT NULL
       ORDER BY o.period_label, o.rank_outcome NULLS LAST
@@ -155,6 +159,7 @@ async function loadCompositeByPeriod(geoLevel, periodLabels) {
       block_lgd: r.block_lgd != null ? Number(r.block_lgd) : null,
       district_lgd: r.district_lgd != null ? Number(r.district_lgd) : null,
       district_name: r.district_name || null,
+      division_name: r.division_name || null,
     }));
   }
 
@@ -245,12 +250,14 @@ async function loadIndicatorByPeriod({
              v.value::float AS value,
              v.block_lgd,
              v.district_lgd,
-             COALESCE(d.name, o.district_name) AS district_name
+             COALESCE(d.name, o.district_name) AS district_name,
+             div.name AS division_name
       FROM indicator_outcome_block_value v
       JOIN indicator_outcome_block o
         ON o.year = v.year AND o.month = v.month AND o.block_lgd = v.block_lgd
-      LEFT JOIN block b ON b.lgd_code::text = v.block_lgd::text
+      JOIN block b ON b.lgd_code::text = v.block_lgd::text
       LEFT JOIN district d ON d.lgd_code::text = v.district_lgd::text
+      LEFT JOIN division div ON div.id = d.division_id
       WHERE v.period_label = ANY($1::text[])
         AND v.indicator_code = $2
         AND v.value IS NOT NULL
@@ -274,6 +281,7 @@ async function loadIndicatorByPeriod({
           block_lgd: r.block_lgd != null ? Number(r.block_lgd) : null,
           district_lgd: r.district_lgd != null ? Number(r.district_lgd) : null,
           district_name: r.district_name || null,
+          division_name: r.division_name || null,
         });
       });
     }
