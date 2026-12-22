@@ -501,7 +501,7 @@ async function getBlockOutcomeDashboard({
     `
     SELECT code, name, short_name, unit, domain, domain_label, indicator_type,
            numerator_text, denominator_text,
-           data_source_text, is_negative, sno
+           data_source_text, is_negative, sno, ranking_level
     FROM indicator
     WHERE is_active = TRUE AND code ~ '^IND\\d{3}$'
     ORDER BY sno NULLS LAST, code
@@ -527,6 +527,7 @@ async function getBlockOutcomeDashboard({
         numerator: i.numerator_text || null,
         denominator: i.denominator_text || null,
         data_source: i.data_source_text || null,
+        ranking_level: i.ranking_level || null,
         sort_order: i.sno != null ? Number(i.sno) : null,
         value,
         display_value: formatValue(value, i.unit),
