@@ -11,8 +11,8 @@ const upload = multer({
   limits: { fileSize: 32 * 1024 * 1024 },
 });
 
-// Entire STATE upload workflow — not for DU / BU / FU
-router.use(authenticate, authorize('state_admin'));
+// Upload workflow for state_admin and system_admin — not for DU / BU / FU
+router.use(authenticate, authorize('state_admin', 'system_admin'));
 
 // Selection cascade: Indicator → Source → Level → Period → Download
 router.get('/indicators', uploadController.listIndicators);
